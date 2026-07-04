@@ -7,7 +7,11 @@ import static org.junit.Assert.assertTrue;
 import android.net.wifi.ScanResult;
 import android.net.wifi.WifiInfo;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
+
+import java.util.Locale;
 
 /**
  * Build.VERSION.SDK_INT is 0 in plain JVM unit tests, so these exercise
@@ -16,6 +20,18 @@ import org.junit.Test;
  * test to run under a real/emulated API level.
  */
 public class SecurityUtilsTest {
+    private Locale originalLocale;
+
+    @Before
+    public void pinRussianLocale() {
+        originalLocale = Locale.getDefault();
+        Locale.setDefault(new Locale("ru"));
+    }
+
+    @After
+    public void restoreLocale() {
+        Locale.setDefault(originalLocale);
+    }
 
     @Test
     public void isOpenNetwork_trueForNullOrEmptyCapabilities() {
@@ -47,6 +63,22 @@ public class SecurityUtilsTest {
         assertEquals("Passpoint R3",
                 SecurityUtils.securityTypeName(WifiInfo.SECURITY_TYPE_PASSPOINT_R3));
         assertEquals("Тип 999", SecurityUtils.securityTypeName(999));
+    }
+
+    @Test
+    public void securityName_englishLocale_translatesOpenLabel() {
+        Locale.setDefault(Locale.ENGLISH);
+
+        assertEquals("Open", SecurityUtils.securityName(withCapabilities(null)));
+        assertEquals("WPA2", SecurityUtils.securityName(withCapabilities("[WPA2-PSK-CCMP]")));
+    }
+
+    @Test
+    public void securityTypeName_englishLocale_translatesOpenAndUnknownType() {
+        Locale.setDefault(Locale.ENGLISH);
+
+        assertEquals("Open", SecurityUtils.securityTypeName(WifiInfo.SECURITY_TYPE_OPEN));
+        assertEquals("Type 999", SecurityUtils.securityTypeName(999));
     }
 
     @Test

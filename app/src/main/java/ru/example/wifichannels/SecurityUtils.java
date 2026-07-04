@@ -8,10 +8,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Security-type classification for scan results. */
+/**
+ * Security-type classification for scan results. Display text is chosen
+ * from {@link Locale#getDefault()} rather than string resources so this
+ * class doesn't need a Context.
+ */
 final class SecurityUtils {
 
     private SecurityUtils() {
+    }
+
+    private static boolean isEnglish() {
+        return "en".equals(Locale.getDefault().getLanguage());
     }
 
     static boolean isOpenNetwork(ScanResult result) {
@@ -43,7 +51,7 @@ final class SecurityUtils {
                     names.add(name);
                 }
             }
-            return names.isEmpty() ? "Открытая" : String.join("/", names);
+            return names.isEmpty() ? openLabel() : String.join("/", names);
         }
 
         String capabilities = result.capabilities == null
@@ -60,13 +68,13 @@ final class SecurityUtils {
         if (capabilities.contains("WEP")) {
             return "WEP";
         }
-        return "Открытая";
+        return openLabel();
     }
 
     static String securityTypeName(int type) {
         switch (type) {
             case WifiInfo.SECURITY_TYPE_OPEN:
-                return "Открытая";
+                return openLabel();
             case WifiInfo.SECURITY_TYPE_WEP:
                 return "WEP";
             case WifiInfo.SECURITY_TYPE_PSK:
@@ -86,8 +94,12 @@ final class SecurityUtils {
             case WifiInfo.SECURITY_TYPE_PASSPOINT_R3:
                 return "Passpoint R3";
             default:
-                return "Тип " + type;
+                return (isEnglish() ? "Type " : "Тип ") + type;
         }
+    }
+
+    private static String openLabel() {
+        return isEnglish() ? "Open" : "Открытая";
     }
 
     static boolean isUsableBssid(String bssid) {

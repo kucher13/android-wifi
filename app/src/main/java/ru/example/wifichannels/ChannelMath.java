@@ -3,10 +3,14 @@ package ru.example.wifichannels;
 import android.net.wifi.ScanResult;
 import android.os.Build;
 
+import java.util.Locale;
+
 /**
  * Pure frequency/channel/band conversions shared by scanning, the
  * recommendation engine and CSV export. Contains no Android context
- * dependency so it can be unit tested directly.
+ * dependency so it can be unit tested directly. Display text is chosen
+ * from {@link Locale#getDefault()} rather than string resources so this
+ * class doesn't need a Context.
  */
 final class ChannelMath {
     static final int BAND_24_GHZ = 2400;
@@ -72,19 +76,24 @@ final class ChannelMath {
     }
 
     static String bandName(int frequencyMhz) {
+        boolean english = isEnglish();
         if (frequencyMhz >= 2400 && frequencyMhz < 2500) {
-            return "2,4 ГГц";
+            return english ? "2.4 GHz" : "2,4 ГГц";
         }
         if (frequencyMhz >= 4900 && frequencyMhz < 5925) {
-            return "5 ГГц";
+            return english ? "5 GHz" : "5 ГГц";
         }
         if (frequencyMhz >= 5925 && frequencyMhz < 7125) {
-            return "6 ГГц";
+            return english ? "6 GHz" : "6 ГГц";
         }
         if (frequencyMhz >= 57000 && frequencyMhz < 71000) {
-            return "60 ГГц";
+            return english ? "60 GHz" : "60 ГГц";
         }
-        return frequencyMhz + " МГц";
+        return frequencyMhz + (english ? " MHz" : " МГц");
+    }
+
+    private static boolean isEnglish() {
+        return "en".equals(Locale.getDefault().getLanguage());
     }
 
     static int channelWidthMhz(ScanResult result) {

@@ -7,10 +7,18 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** Formats scan results as a semicolon-separated CSV report. */
+/**
+ * Formats scan results as a semicolon-separated CSV report. The header
+ * row is chosen from {@link Locale#getDefault()} rather than string
+ * resources so this class doesn't need a Context.
+ */
 final class CsvReportBuilder {
 
     private CsvReportBuilder() {
+    }
+
+    private static boolean isEnglish() {
+        return "en".equals(Locale.getDefault().getLanguage());
     }
 
     /** Returns null if there is nothing to export. */
@@ -19,7 +27,9 @@ final class CsvReportBuilder {
             return null;
         }
         StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("Время;SSID;BSSID;Диапазон;Канал;Частота МГц;Ширина МГц;RSSI dBm;Защита\n");
+        csv.append(isEnglish()
+                ? "Time;SSID;BSSID;Band;Channel;Frequency MHz;Width MHz;RSSI dBm;Security\n"
+                : "Время;SSID;BSSID;Диапазон;Канал;Частота МГц;Ширина МГц;RSSI dBm;Защита\n");
         String time = new SimpleDateFormat(
                 "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
         for (ScanResult result : results) {

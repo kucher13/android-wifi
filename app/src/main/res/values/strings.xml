@@ -73,6 +73,8 @@
     <string name="history_title">История сигнала: %1$s</string>
     <string name="history_summary">%1$d измерений · мин. %2$d · сред. %3$d · макс. %4$d dBm · %5$d с</string>
     <string name="history_empty">История этой сети пока пуста.</string>
+    <string name="history_axis_earlier">раньше</string>
+    <string name="history_axis_now">сейчас</string>
     <string name="networks_tab">Сети</string>
     <string name="graph_tab">График</string>
     <string name="report_tab">Отчёт</string>
@@ -83,6 +85,7 @@
     <string name="copy_connection">Копировать диагностику</string>
     <string name="connection_details">Статус: %1$s\nSSID: %2$s\nBSSID: %3$s\nIP: %4$s\nШлюз: %5$s\nDNS: %6$s\nСигнал: %7$s\nЧастота: %8$s\nКанал: %9$s\nДиапазон: %10$s\nСтандарт: %11$s\nЗащита: %12$s\nСкорость соединения: %13$s\nПриём RX: %14$s\nПередача TX: %15$s</string>
     <string name="megabits_per_second">%1$d Мбит/с</string>
+    <string name="megahertz">%1$d МГц</string>
     <string name="gateway_unavailable">Адрес роутера недоступен.</string>
     <string name="browser_unavailable">Не найдено приложение для открытия браузера.</string>
     <string name="connection_copied">Диагностика подключения скопирована.</string>
