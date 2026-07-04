@@ -18,7 +18,7 @@ final class CsvReportBuilder {
         if (results.isEmpty()) {
             return null;
         }
-        StringBuilder csv = new StringBuilder("﻿");
+        StringBuilder csv = new StringBuilder("\uFEFF");
         csv.append("Время;SSID;BSSID;Диапазон;Канал;Частота МГц;Ширина МГц;RSSI dBm;Защита\n");
         String time = new SimpleDateFormat(
                 "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());

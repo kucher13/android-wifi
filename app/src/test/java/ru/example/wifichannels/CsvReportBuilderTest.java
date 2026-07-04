@@ -21,7 +21,7 @@ public class CsvReportBuilderTest {
     public void build_startsWithBomAndHeaderRow() {
         String csv = CsvReportBuilder.build(Collections.singletonList(scanResult("Home", -50)));
 
-        assertEquals('﻿', csv.charAt(0));
+        assertEquals('\uFEFF', csv.charAt(0));
         assertTrue(csv.contains("Время;SSID;BSSID;Диапазон;Канал;Частота МГц;Ширина МГц;RSSI dBm;Защита"));
     }
 
