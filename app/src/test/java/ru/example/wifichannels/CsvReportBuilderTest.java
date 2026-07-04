@@ -6,11 +6,26 @@ import static org.junit.Assert.assertTrue;
 
 import android.net.wifi.ScanResult;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.util.Collections;
+import java.util.Locale;
 
 public class CsvReportBuilderTest {
+    private Locale originalLocale;
+
+    @Before
+    public void pinRussianLocale() {
+        originalLocale = Locale.getDefault();
+        Locale.setDefault(new Locale("ru"));
+    }
+
+    @After
+    public void restoreLocale() {
+        Locale.setDefault(originalLocale);
+    }
 
     @Test
     public void build_emptyResults_returnsNull() {
@@ -55,6 +70,15 @@ public class CsvReportBuilderTest {
 
         String[] lines = csv.substring(1).split("\n");
         assertTrue(lines[1].contains(";\"\";\"\";"));
+    }
+
+    @Test
+    public void build_englishLocale_usesEnglishHeaderRow() {
+        Locale.setDefault(Locale.ENGLISH);
+
+        String csv = CsvReportBuilder.build(Collections.singletonList(scanResult("Home", -50)));
+
+        assertTrue(csv.contains("Time;SSID;BSSID;Band;Channel;Frequency MHz;Width MHz;RSSI dBm;Security"));
     }
 
     @Test

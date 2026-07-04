@@ -6,9 +6,25 @@ import static org.junit.Assert.assertTrue;
 
 import android.net.wifi.ScanResult;
 
+import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
+import java.util.Locale;
+
 public class ChannelMathTest {
+    private Locale originalLocale;
+
+    @Before
+    public void pinRussianLocale() {
+        originalLocale = Locale.getDefault();
+        Locale.setDefault(new Locale("ru"));
+    }
+
+    @After
+    public void restoreLocale() {
+        Locale.setDefault(originalLocale);
+    }
 
     @Test
     public void frequencyToChannel_mapsKnownFrequenciesAcrossAllBands() {
@@ -50,6 +66,17 @@ public class ChannelMathTest {
         assertEquals("6 ГГц", ChannelMath.bandName(6100));
         assertEquals("60 ГГц", ChannelMath.bandName(60000));
         assertEquals("3000 МГц", ChannelMath.bandName(3000));
+    }
+
+    @Test
+    public void bandName_englishLocale_usesPeriodDecimalAndGhzSuffix() {
+        Locale.setDefault(Locale.ENGLISH);
+
+        assertEquals("2.4 GHz", ChannelMath.bandName(2437));
+        assertEquals("5 GHz", ChannelMath.bandName(5500));
+        assertEquals("6 GHz", ChannelMath.bandName(6100));
+        assertEquals("60 GHz", ChannelMath.bandName(60000));
+        assertEquals("3000 MHz", ChannelMath.bandName(3000));
     }
 
     @Test

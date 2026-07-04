@@ -16,6 +16,8 @@ public class SignalHistoryView extends View {
     private final float density;
     private final int gridTextColor;
     private final int rssiLineColor;
+    private final String earlierLabel;
+    private final String nowLabel;
 
     public SignalHistoryView(Context context) {
         super(context);
@@ -23,6 +25,8 @@ public class SignalHistoryView extends View {
         gridTextColor = context.getColor(R.color.graph_grid_text);
         rssiLineColor = context.getColor(R.color.graph_rssi_line);
         setBackgroundColor(context.getColor(R.color.panel_background));
+        earlierLabel = context.getString(R.string.history_axis_earlier);
+        nowLabel = context.getString(R.string.history_axis_now);
     }
 
     public void setLevels(List<Integer> newLevels) {
@@ -56,9 +60,9 @@ public class SignalHistoryView extends View {
 
         paint.setColor(gridTextColor);
         paint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("раньше", left, bottom + 17 * density, paint);
+        canvas.drawText(earlierLabel, left, bottom + 17 * density, paint);
         paint.setTextAlign(Paint.Align.RIGHT);
-        canvas.drawText("сейчас", right, bottom + 17 * density, paint);
+        canvas.drawText(nowLabel, right, bottom + 17 * density, paint);
 
         if (levels.isEmpty()) {
             return;

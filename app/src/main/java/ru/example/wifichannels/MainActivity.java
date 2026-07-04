@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
         currentConnection = ConnectionInfoReader.read(this);
         String unavailable = getString(R.string.unknown_value);
         String frequency = currentConnection.frequency > 0
-                ? currentConnection.frequency + " МГц" : unavailable;
+                ? getString(R.string.megahertz, currentConnection.frequency) : unavailable;
         int channelNumber = currentConnection.frequency > 0
                 ? ChannelMath.frequencyToChannel(currentConnection.frequency) : -1;
         String channel = channelNumber > 0 ? String.valueOf(channelNumber) : unavailable;
