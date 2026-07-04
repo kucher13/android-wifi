@@ -9,3 +9,6 @@ captures/
 .cxx/
 .claude/settings.local.json
 .codex-remote-attachments/
+keystore.properties
+*.jks
+*.keystore
