@@ -56,7 +56,7 @@ Displays:
 * saving and sharing a CSV report;
 * diagnostics of the current connection: IP, gateway, DNS, speeds, and Wi-Fi standard.
 
-Build
+## Build
 
 1. Open the project's root folder in Android Studio.
 2. Wait for Gradle sync to complete.
