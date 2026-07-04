@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Wi‑Fi каналы</string>
+    <string name="title">Wi‑Fi сети поблизости</string>
+    <string name="ready">Нажмите «Сканировать».</string>
+    <string name="scan">Сканировать</string>
+    <string name="scanning">Идёт сканирование…</string>
+    <string name="permission_required">Для сканирования нужны разрешения на геолокацию и устройства поблизости.</string>
+    <string name="permission_hint">Вы можете выдать разрешения в настройках приложения.</string>
+    <string name="location_disabled">Включите службу геолокации и вернитесь в приложение.</string>
+    <string name="wifi_disabled">Включите Wi‑Fi и вернитесь в приложение.</string>
+    <string name="hidden_network">&lt;скрытая сеть&gt;</string>
+    <string name="fresh_results">новое сканирование</string>
+    <string name="cached_results">сохранённые системой данные</string>
+    <string name="no_networks">сети не найдены</string>
+    <string name="results_status">Показано %1$d из %2$d сетей · %3$s · %4$s · %5$s\nКаналы: %6$s</string>
+    <string name="network_row">%1$s\n%2$s\nКанал %3$s · %4$s · %5$d МГц · ширина %9$s МГц\n%6$d dBm · сигнал %7$d/4 · %8$s</string>
+    <string name="band_label">Диапазон:</string>
+    <string name="band_24">2,4 ГГц</string>
+    <string name="band_5">5 ГГц</string>
+    <string name="band_6">6 ГГц</string>
+    <string name="band_60">60 ГГц</string>
+    <string-array name="band_options">
+        <item>@string/band_24</item>
+        <item>@string/band_5</item>
+        <item>@string/band_6</item>
+        <item>@string/band_60</item>
+    </string-array>
+    <string name="recommendations_title">Лучшие варианты для %1$s:</string>
+    <string name="recommendation_option">%1$d. Канал %2$d · %3$d МГц · оценка %4$d/100 · %5$s</string>
+    <string name="dfs_channel">DFS</string>
+    <string name="non_dfs_channel">без DFS</string>
+    <string name="regulatory_channels_used">Учтены доступные телефону каналы. Возможности роутера могут отличаться.</string>
+    <string name="regulatory_channels_unknown">Региональная доступность неизвестна — проверьте варианты в настройках роутера.</string>
+    <string name="recommendation_unavailable">Для рекомендации пока недостаточно данных.</string>
+    <string name="graph_empty">В этом диапазоне сети не найдены</string>
+    <string name="graph_description">График загруженности Wi‑Fi каналов</string>
+    <string name="connected_prefix">● ПОДКЛЮЧЕНО\n</string>
+    <string name="sort_description">Сортировка сетей</string>
+    <string name="security_filter_description">Фильтр по защите</string>
+    <string name="signal_filter_description">Фильтр по уровню сигнала</string>
+    <string-array name="sort_options">
+        <item>Сигнал</item>
+        <item>Канал</item>
+        <item>Имя</item>
+    </string-array>
+    <string-array name="security_filter_options">
+        <item>Все сети</item>
+        <item>Открытые</item>
+        <item>Защищённые</item>
+    </string-array>
+    <string-array name="signal_filter_options">
+        <item>Любой сигнал</item>
+        <item>≥ −80 dBm</item>
+        <item>≥ −70 dBm</item>
+        <item>≥ −60 dBm</item>
+    </string-array>
+    <string name="network_details">BSSID: %1$s\nСтатус: %2$s\nКанал: %3$s · %4$s\nОсновная частота: %5$d МГц\nЦентральная частота: %6$d МГц\nШирина: %7$s МГц\nСигнал: %8$d dBm\nЗащита: %9$s\nСтандарт: %10$s\nОбнаружена: %11$s\nВозможности: %12$s</string>
+    <string name="connected_value">подключено</string>
+    <string name="not_connected_value">не подключено</string>
+    <string name="unknown_value">неизвестно</string>
+    <string name="just_now">только что</string>
+    <string name="seconds_ago">%1$d с назад</string>
+    <string name="close">Закрыть</string>
+    <string name="copy">Копировать</string>
+    <string name="copied">Данные сети скопированы.</string>
+    <string name="auto_scan">Авто, 30 с</string>
+    <string name="group_ssid">Группировать SSID</string>
+    <string name="group_network_row">%1$s\n%2$d точек · лучший сигнал %3$d dBm\nКаналы: %4$s · %5$s</string>
+    <string name="group_title">%1$s — %2$d точек</string>
+    <string name="group_member">%1$s · канал %2$d · %3$d dBm</string>
+    <string name="history">История</string>
+    <string name="history_title">История сигнала: %1$s</string>
+    <string name="history_summary">%1$d измерений · мин. %2$d · сред. %3$d · макс. %4$d dBm · %5$d с</string>
+    <string name="history_empty">История этой сети пока пуста.</string>
+    <string name="networks_tab">Сети</string>
+    <string name="graph_tab">График</string>
+    <string name="report_tab">Отчёт</string>
+    <string name="connection_tab">Связь</string>
+    <string name="connection_unavailable">Данные подключения пока недоступны.</string>
+    <string name="refresh_connection">Обновить данные</string>
+    <string name="open_router">Открыть панель роутера</string>
+    <string name="copy_connection">Копировать диагностику</string>
+    <string name="connection_details">Статус: %1$s\nSSID: %2$s\nBSSID: %3$s\nIP: %4$s\nШлюз: %5$s\nDNS: %6$s\nСигнал: %7$s\nЧастота: %8$s\nКанал: %9$s\nДиапазон: %10$s\nСтандарт: %11$s\nЗащита: %12$s\nСкорость соединения: %13$s\nПриём RX: %14$s\nПередача TX: %15$s</string>
+    <string name="megabits_per_second">%1$d Мбит/с</string>
+    <string name="gateway_unavailable">Адрес роутера недоступен.</string>
+    <string name="browser_unavailable">Не найдено приложение для открытия браузера.</string>
+    <string name="connection_copied">Диагностика подключения скопирована.</string>
+    <string name="no_snapshots">Сохранённых снимков пока нет.</string>
+    <string name="report_hint">Сохраните два снимка в разных местах или в разное время, затем нажмите «Сравнить».</string>
+    <string name="save_snapshot">Сохранить снимок</string>
+    <string name="compare_snapshots">Сравнить</string>
+    <string name="save_csv">Сохранить CSV</string>
+    <string name="share_csv">Поделиться CSV</string>
+    <string name="no_scan_to_save">Сначала выполните сканирование.</string>
+    <string name="no_scan_to_export">Нет результатов для экспорта.</string>
+    <string name="snapshot_saved_message">Снимок %1$s сохранён: %2$d сетей.</string>
+    <string name="need_two_snapshots">Для сравнения нужны два снимка.</string>
+    <string name="snapshots_status">Снимков: %1$d из %2$d\nПоследний: %3$s · %4$d сетей</string>
+    <string name="snapshot_save_failed">Не удалось сохранить снимки.</string>
+    <string name="comparison_header">Сравнение:\n%1$s → %2$s</string>
+    <string name="network_appeared">＋ %1$s появилась · канал %2$d · %3$d dBm</string>
+    <string name="network_disappeared">− %1$s исчезла</string>
+    <string name="network_changed_channel">↔ %1$s: канал %2$d → %3$d</string>
+    <string name="network_changed_signal">↕ %1$s: %2$d → %3$d dBm (%4$+d)</string>
+    <string name="no_significant_changes">Значительных изменений не найдено.</string>
+    <string name="csv_saved">CSV сохранён.</string>
+    <string name="csv_save_failed">Не удалось создать CSV.</string>
+</resources>
