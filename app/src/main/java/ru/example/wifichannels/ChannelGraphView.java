@@ -19,7 +19,7 @@ public class ChannelGraphView extends View {
     private final List<ScanResult> networks = new ArrayList<>();
     private final float[] labelX = new float[16];
     private final float[] labelY = new float[16];
-    private int band = MainActivity.BAND_24_GHZ;
+    private int band = ChannelMath.BAND_24_GHZ;
     private float density;
 
     public ChannelGraphView(Context context, AttributeSet attrs) {
@@ -69,8 +69,8 @@ public class ChannelGraphView extends View {
         float maxChannel = maxChannel();
         int labelCount = 0;
         for (ScanResult result : networks) {
-            int centerFrequency = MainActivity.networkCenterFrequency(result);
-            int channel = MainActivity.frequencyToChannel(centerFrequency);
+            int centerFrequency = ChannelMath.networkCenterFrequency(result);
+            int channel = ChannelMath.frequencyToChannel(centerFrequency);
             if (channel <= 0) {
                 continue;
             }
@@ -78,8 +78,8 @@ public class ChannelGraphView extends View {
             float centerX = channelToX(channel, minChannel, maxChannel, left, right);
             int graphWidthMhz =
                     result.channelWidth == ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ
-                            ? 80 : MainActivity.channelWidthMhz(result);
-            float halfWidthChannels = band == MainActivity.BAND_60_GHZ
+                            ? 80 : ChannelMath.channelWidthMhz(result);
+            float halfWidthChannels = band == ChannelMath.BAND_60_GHZ
                     ? 0.45f : graphWidthMhz / 10f;
             float networkLeft = channelToX(
                     channel - halfWidthChannels, minChannel, maxChannel, left, right);
@@ -168,33 +168,33 @@ public class ChannelGraphView extends View {
     }
 
     private float minChannel() {
-        if (band == MainActivity.BAND_5_GHZ) {
+        if (band == ChannelMath.BAND_5_GHZ) {
             return 32;
         }
         return 1;
     }
 
     private float maxChannel() {
-        if (band == MainActivity.BAND_24_GHZ) {
+        if (band == ChannelMath.BAND_24_GHZ) {
             return 14;
         }
-        if (band == MainActivity.BAND_5_GHZ) {
+        if (band == ChannelMath.BAND_5_GHZ) {
             return 177;
         }
-        if (band == MainActivity.BAND_6_GHZ) {
+        if (band == ChannelMath.BAND_6_GHZ) {
             return 233;
         }
         return 6;
     }
 
     private int[] channelTicks() {
-        if (band == MainActivity.BAND_24_GHZ) {
+        if (band == ChannelMath.BAND_24_GHZ) {
             return new int[]{1, 3, 5, 7, 9, 11, 13};
         }
-        if (band == MainActivity.BAND_5_GHZ) {
+        if (band == ChannelMath.BAND_5_GHZ) {
             return new int[]{36, 64, 100, 128, 149, 177};
         }
-        if (band == MainActivity.BAND_6_GHZ) {
+        if (band == ChannelMath.BAND_6_GHZ) {
             return new int[]{1, 45, 93, 141, 189, 233};
         }
         return new int[]{1, 2, 3, 4, 5, 6};

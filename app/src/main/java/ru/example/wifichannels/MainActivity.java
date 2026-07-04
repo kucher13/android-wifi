@@ -17,7 +17,6 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.net.wifi.ScanResult;
-import android.net.wifi.WifiAvailableChannel;
 import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -26,13 +25,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.util.Base64;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.ListView;
 import android.widget.Spinner;
@@ -40,22 +37,16 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.DateFormat;
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,19 +57,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private static final int PERMISSION_REQUEST_CODE = 100;
     private static final int CREATE_CSV_REQUEST_CODE = 201;
-    // Public WifiScanner band values accepted by WifiManager#getUsableChannels.
-    private static final int WIFI_BAND_24_GHZ = 1;
-    private static final int WIFI_BAND_5_GHZ_WITH_DFS = 6;
-    private static final int WIFI_BAND_6_GHZ = 8;
-    private static final int WIFI_BAND_60_GHZ = 16;
     private static final long AUTO_SCAN_INTERVAL_MS = 30_000;
-    private static final int MAX_HISTORY_SAMPLES = 120;
-    private static final int MAX_SNAPSHOTS = 10;
-    private static final String SNAPSHOTS_FILE = "wifi_snapshots.tsv";
-    static final int BAND_24_GHZ = 2400;
-    static final int BAND_5_GHZ = 5000;
-    static final int BAND_6_GHZ = 6000;
-    static final int BAND_60_GHZ = 60000;
 
     private WifiManager wifiManager;
     private TextView statusView;
@@ -100,11 +79,10 @@ public class MainActivity extends Activity {
     private TextView reportOutputView;
     private NetworkListAdapter adapter;
     private final List<ScanResult> latestResults = new ArrayList<>();
-    private final List<WifiSnapshot> snapshots = new ArrayList<>();
-    private final Map<String, List<SignalSample>> signalHistory = new HashMap<>();
-    private final Map<String, Long> lastHistoryTimestamps = new HashMap<>();
+    private final List<WifiSnapshotStore.WifiSnapshot> snapshots = new ArrayList<>();
+    private final SignalHistoryTracker signalHistoryTracker = new SignalHistoryTracker();
     private final Handler autoScanHandler = new Handler(Looper.getMainLooper());
-    private int selectedBand = BAND_24_GHZ;
+    private int selectedBand = ChannelMath.BAND_24_GHZ;
     private String pendingCsv;
     private ConnectionInfoReader.ConnectionData currentConnection;
     private String currentConnectionReport;
@@ -171,7 +149,7 @@ public class MainActivity extends Activity {
         Switch groupSwitch = findViewById(R.id.group_switch);
         ListView networkList = findViewById(R.id.network_list);
 
-        adapter = new NetworkListAdapter();
+        adapter = new NetworkListAdapter(getLayoutInflater());
         networkList.setAdapter(adapter);
         networkList.setOnItemClickListener((parent, view, position, id) -> {
             NetworkRow row = adapter.getRow(position);
@@ -221,7 +199,7 @@ public class MainActivity extends Activity {
             @Override
             public void onItemSelected(
                     AdapterView<?> parent, View view, int position, long id) {
-                selectedBand = bandForPosition(position);
+                selectedBand = ChannelMath.bandForPosition(position);
                 if (lastUpdateTime != 0) {
                     renderResults();
                 }
@@ -266,7 +244,7 @@ public class MainActivity extends Activity {
             @Override
             public void onItemSelected(
                     AdapterView<?> parent, View view, int position, long id) {
-                minimumSignal = signalThresholdForPosition(position);
+                minimumSignal = ChannelMath.signalThresholdForPosition(position);
                 renderIfReady();
             }
 
@@ -296,16 +274,16 @@ public class MainActivity extends Activity {
         String frequency = currentConnection.frequency > 0
                 ? currentConnection.frequency + " МГц" : unavailable;
         int channelNumber = currentConnection.frequency > 0
-                ? frequencyToChannel(currentConnection.frequency) : -1;
+                ? ChannelMath.frequencyToChannel(currentConnection.frequency) : -1;
         String channel = channelNumber > 0 ? String.valueOf(channelNumber) : unavailable;
         String band = currentConnection.frequency > 0
-                ? bandName(currentConnection.frequency) : unavailable;
+                ? ChannelMath.bandName(currentConnection.frequency) : unavailable;
         String signal = currentConnection.rssi != Integer.MIN_VALUE
                 ? currentConnection.rssi + " dBm" : unavailable;
         String standard = currentConnection.wifiStandard != 0
                 ? wifiStandardName(currentConnection.wifiStandard) : unavailable;
         String security = currentConnection.securityType != -1
-                ? securityTypeName(currentConnection.securityType) : unavailable;
+                ? SecurityUtils.securityTypeName(currentConnection.securityType) : unavailable;
 
         currentConnectionReport = getString(
                 R.string.connection_details,
@@ -546,7 +524,7 @@ public class MainActivity extends Activity {
                 .comparingInt((ScanResult result) -> result.frequency)
                 .thenComparing((ScanResult result) -> -result.level));
 
-        recordSignalHistory(results);
+        signalHistoryTracker.record(results, System.currentTimeMillis());
         latestResults.clear();
         latestResults.addAll(results);
         lastResultsWereFresh = freshResults;
@@ -554,38 +532,17 @@ public class MainActivity extends Activity {
         renderResults();
     }
 
-    private void recordSignalHistory(List<ScanResult> results) {
-        long recordedAt = System.currentTimeMillis();
-        for (ScanResult result : results) {
-            if (!isUsableBssid(result.BSSID)) {
-                continue;
-            }
-            String key = result.BSSID.toLowerCase(Locale.US);
-            Long previousTimestamp = lastHistoryTimestamps.get(key);
-            if (previousTimestamp != null && previousTimestamp == result.timestamp) {
-                continue;
-            }
-            lastHistoryTimestamps.put(key, result.timestamp);
-            List<SignalSample> samples = signalHistory.computeIfAbsent(
-                    key, ignored -> new ArrayList<>());
-            samples.add(new SignalSample(recordedAt, result.level));
-            if (samples.size() > MAX_HISTORY_SAMPLES) {
-                samples.remove(0);
-            }
-        }
-    }
-
     private void renderResults() {
         List<ScanResult> bandResults = new ArrayList<>();
         for (ScanResult result : latestResults) {
-            if (isFrequencyInBand(result.frequency, selectedBand)) {
+            if (ChannelMath.isFrequencyInBand(result.frequency, selectedBand)) {
                 bandResults.add(result);
             }
         }
 
         List<ScanResult> results = new ArrayList<>();
         for (ScanResult result : bandResults) {
-            boolean open = isOpenNetwork(result);
+            boolean open = SecurityUtils.isOpenNetwork(result);
             boolean securityMatches = securityFilter == 0
                     || (securityFilter == 1 && open)
                     || (securityFilter == 2 && !open);
@@ -599,8 +556,8 @@ public class MainActivity extends Activity {
         List<NetworkRow> rows = new ArrayList<>();
         Map<String, Integer> channelCounts = new LinkedHashMap<>();
         for (ScanResult result : bandResults) {
-            int channel = frequencyToChannel(result.frequency);
-            String band = bandName(result.frequency);
+            int channel = ChannelMath.frequencyToChannel(result.frequency);
+            String band = ChannelMath.bandName(result.frequency);
             String channelText = channel > 0 ? String.valueOf(channel) : "?";
             String key = band + " / " + channelText;
             channelCounts.put(key, channelCounts.getOrDefault(key, 0) + 1);
@@ -635,8 +592,8 @@ public class MainActivity extends Activity {
     }
 
     private NetworkRow buildSingleRow(ScanResult result, String connectedBssid) {
-        int channel = frequencyToChannel(result.frequency);
-        String band = bandName(result.frequency);
+        int channel = ChannelMath.frequencyToChannel(result.frequency);
+        String band = ChannelMath.bandName(result.frequency);
         String channelText = channel > 0 ? String.valueOf(channel) : "?";
         String ssid = displaySsid(result);
         int signalBars = WifiManager.calculateSignalLevel(result.level, 5);
@@ -652,8 +609,8 @@ public class MainActivity extends Activity {
                 result.frequency,
                 result.level,
                 signalBars,
-                securityName(result),
-                channelWidthDisplay(result));
+                SecurityUtils.securityName(result),
+                ChannelMath.channelWidthDisplay(result));
         return new NetworkRow(
                 result, rowText, connected, Collections.singletonList(result));
     }
@@ -682,7 +639,7 @@ public class MainActivity extends Activity {
             boolean connected = false;
             Set<Integer> channels = new java.util.TreeSet<>();
             for (ScanResult member : members) {
-                channels.add(frequencyToChannel(member.frequency));
+                channels.add(ChannelMath.frequencyToChannel(member.frequency));
                 if (connectedBssid != null
                         && connectedBssid.equalsIgnoreCase(member.BSSID)) {
                     connected = true;
@@ -698,7 +655,7 @@ public class MainActivity extends Activity {
                     members.size(),
                     strongest.level,
                     channelList,
-                    securityName(strongest));
+                    SecurityUtils.securityName(strongest));
             rows.add(new NetworkRow(
                     strongest, rowText, connected, new ArrayList<>(members)));
         }
@@ -729,39 +686,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static int signalThresholdForPosition(int position) {
-        switch (position) {
-            case 1:
-                return -80;
-            case 2:
-                return -70;
-            case 3:
-                return -60;
-            default:
-                return -100;
-        }
-    }
-
     private void saveCurrentSnapshot() {
         if (latestResults.isEmpty()) {
             Toast.makeText(this, R.string.no_scan_to_save, Toast.LENGTH_SHORT).show();
             return;
         }
-        WifiSnapshot snapshot = new WifiSnapshot(System.currentTimeMillis());
-        for (ScanResult result : latestResults) {
-            snapshot.entries.add(new SnapshotEntry(
-                    result.SSID == null ? "" : result.SSID,
-                    result.BSSID == null ? "" : result.BSSID,
-                    result.frequency,
-                    channelWidthDisplay(result),
-                    result.level,
-                    securityName(result)));
-        }
+        WifiSnapshotStore.WifiSnapshot snapshot =
+                WifiSnapshotStore.fromScanResults(System.currentTimeMillis(), latestResults);
         snapshots.add(snapshot);
-        if (snapshots.size() > MAX_SNAPSHOTS) {
+        if (snapshots.size() > WifiSnapshotStore.MAX_SNAPSHOTS) {
             snapshots.remove(0);
         }
-        persistSnapshots();
+        if (!WifiSnapshotStore.persist(this, snapshots)) {
+            Toast.makeText(this, R.string.snapshot_save_failed, Toast.LENGTH_SHORT).show();
+        }
         updateSnapshotStatus();
         reportOutputView.setText(getString(
                 R.string.snapshot_saved_message,
@@ -774,28 +712,30 @@ public class MainActivity extends Activity {
             Toast.makeText(this, R.string.need_two_snapshots, Toast.LENGTH_SHORT).show();
             return;
         }
-        WifiSnapshot older = snapshots.get(snapshots.size() - 2);
-        WifiSnapshot newer = snapshots.get(snapshots.size() - 1);
-        Map<String, SnapshotEntry> oldByBssid = entriesByBssid(older);
-        Map<String, SnapshotEntry> newByBssid = entriesByBssid(newer);
+        WifiSnapshotStore.WifiSnapshot older = snapshots.get(snapshots.size() - 2);
+        WifiSnapshotStore.WifiSnapshot newer = snapshots.get(snapshots.size() - 1);
+        Map<String, WifiSnapshotStore.SnapshotEntry> oldByBssid =
+                WifiSnapshotStore.entriesByBssid(older);
+        Map<String, WifiSnapshotStore.SnapshotEntry> newByBssid =
+                WifiSnapshotStore.entriesByBssid(newer);
 
         StringBuilder report = new StringBuilder(getString(
                 R.string.comparison_header,
                 formatSnapshotTime(older.timeMillis),
                 formatSnapshotTime(newer.timeMillis)));
         int changes = 0;
-        for (Map.Entry<String, SnapshotEntry> item : newByBssid.entrySet()) {
+        for (Map.Entry<String, WifiSnapshotStore.SnapshotEntry> item : newByBssid.entrySet()) {
             if (!oldByBssid.containsKey(item.getKey())) {
-                SnapshotEntry entry = item.getValue();
+                WifiSnapshotStore.SnapshotEntry entry = item.getValue();
                 report.append('\n').append(getString(
                         R.string.network_appeared,
                         snapshotDisplayName(entry),
-                        frequencyToChannel(entry.frequency),
+                        ChannelMath.frequencyToChannel(entry.frequency),
                         entry.level));
                 changes++;
             }
         }
-        for (Map.Entry<String, SnapshotEntry> item : oldByBssid.entrySet()) {
+        for (Map.Entry<String, WifiSnapshotStore.SnapshotEntry> item : oldByBssid.entrySet()) {
             if (!newByBssid.containsKey(item.getKey())) {
                 report.append('\n').append(getString(
                         R.string.network_disappeared,
@@ -803,9 +743,9 @@ public class MainActivity extends Activity {
                 changes++;
             }
         }
-        for (Map.Entry<String, SnapshotEntry> item : newByBssid.entrySet()) {
-            SnapshotEntry oldEntry = oldByBssid.get(item.getKey());
-            SnapshotEntry newEntry = item.getValue();
+        for (Map.Entry<String, WifiSnapshotStore.SnapshotEntry> item : newByBssid.entrySet()) {
+            WifiSnapshotStore.SnapshotEntry oldEntry = oldByBssid.get(item.getKey());
+            WifiSnapshotStore.SnapshotEntry newEntry = item.getValue();
             if (oldEntry == null) {
                 continue;
             }
@@ -813,8 +753,8 @@ public class MainActivity extends Activity {
                 report.append('\n').append(getString(
                         R.string.network_changed_channel,
                         snapshotDisplayName(newEntry),
-                        frequencyToChannel(oldEntry.frequency),
-                        frequencyToChannel(newEntry.frequency)));
+                        ChannelMath.frequencyToChannel(oldEntry.frequency),
+                        ChannelMath.frequencyToChannel(newEntry.frequency)));
                 changes++;
             }
             int difference = newEntry.level - oldEntry.level;
@@ -834,15 +774,7 @@ public class MainActivity extends Activity {
         reportOutputView.setText(report);
     }
 
-    private static Map<String, SnapshotEntry> entriesByBssid(WifiSnapshot snapshot) {
-        Map<String, SnapshotEntry> result = new LinkedHashMap<>();
-        for (SnapshotEntry entry : snapshot.entries) {
-            result.put(entry.bssid.toLowerCase(Locale.US), entry);
-        }
-        return result;
-    }
-
-    private String snapshotDisplayName(SnapshotEntry entry) {
+    private String snapshotDisplayName(WifiSnapshotStore.SnapshotEntry entry) {
         return entry.ssid.isEmpty() ? getString(R.string.hidden_network) : entry.ssid;
     }
 
@@ -851,11 +783,11 @@ public class MainActivity extends Activity {
             reportStatusView.setText(R.string.no_snapshots);
             return;
         }
-        WifiSnapshot latest = snapshots.get(snapshots.size() - 1);
+        WifiSnapshotStore.WifiSnapshot latest = snapshots.get(snapshots.size() - 1);
         reportStatusView.setText(getString(
                 R.string.snapshots_status,
                 snapshots.size(),
-                MAX_SNAPSHOTS,
+                WifiSnapshotStore.MAX_SNAPSHOTS,
                 formatSnapshotTime(latest.timeMillis),
                 latest.entries.size()));
     }
@@ -865,70 +797,13 @@ public class MainActivity extends Activity {
                 DateFormat.SHORT, DateFormat.MEDIUM).format(new Date(timeMillis));
     }
 
-    private void persistSnapshots() {
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                openFileOutput(SNAPSHOTS_FILE, Context.MODE_PRIVATE),
-                StandardCharsets.UTF_8))) {
-            for (WifiSnapshot snapshot : snapshots) {
-                writer.write("S\t" + snapshot.timeMillis);
-                writer.newLine();
-                for (SnapshotEntry entry : snapshot.entries) {
-                    writer.write("N\t"
-                            + encodeField(entry.ssid) + "\t"
-                            + encodeField(entry.bssid) + "\t"
-                            + entry.frequency + "\t"
-                            + encodeField(entry.width) + "\t"
-                            + entry.level + "\t"
-                            + encodeField(entry.security));
-                    writer.newLine();
-                }
-            }
-        } catch (IOException error) {
-            Toast.makeText(this, R.string.snapshot_save_failed, Toast.LENGTH_SHORT).show();
-        }
-    }
-
     private void loadSnapshots() {
         snapshots.clear();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                openFileInput(SNAPSHOTS_FILE), StandardCharsets.UTF_8))) {
-            WifiSnapshot current = null;
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String[] parts = line.split("\\t", -1);
-                if (parts.length == 2 && parts[0].equals("S")) {
-                    current = new WifiSnapshot(Long.parseLong(parts[1]));
-                    snapshots.add(current);
-                } else if (parts.length == 7 && parts[0].equals("N") && current != null) {
-                    current.entries.add(new SnapshotEntry(
-                            decodeField(parts[1]),
-                            decodeField(parts[2]),
-                            Integer.parseInt(parts[3]),
-                            decodeField(parts[4]),
-                            Integer.parseInt(parts[5]),
-                            decodeField(parts[6])));
-                }
-            }
-            while (snapshots.size() > MAX_SNAPSHOTS) {
-                snapshots.remove(0);
-            }
-        } catch (IOException | IllegalArgumentException error) {
-            snapshots.clear();
-        }
-    }
-
-    private static String encodeField(String value) {
-        return Base64.encodeToString(
-                value.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-    }
-
-    private static String decodeField(String value) {
-        return new String(
-                Base64.decode(value, Base64.NO_WRAP), StandardCharsets.UTF_8);
+        snapshots.addAll(WifiSnapshotStore.load(this));
     }
 
     private void requestCsvDestination() {
-        pendingCsv = buildCurrentCsv();
+        pendingCsv = CsvReportBuilder.build(latestResults);
         if (pendingCsv == null) {
             Toast.makeText(this, R.string.no_scan_to_export, Toast.LENGTH_SHORT).show();
             return;
@@ -936,7 +811,7 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("text/csv");
-        intent.putExtra(Intent.EXTRA_TITLE, csvFileName());
+        intent.putExtra(Intent.EXTRA_TITLE, CsvReportBuilder.fileName());
         startActivityForResult(intent, CREATE_CSV_REQUEST_CODE);
     }
 
@@ -965,7 +840,7 @@ public class MainActivity extends Activity {
     }
 
     private void shareCurrentCsv() {
-        String csv = buildCurrentCsv();
+        String csv = CsvReportBuilder.build(latestResults);
         if (csv == null) {
             Toast.makeText(this, R.string.no_scan_to_export, Toast.LENGTH_SHORT).show();
             return;
@@ -975,7 +850,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, R.string.csv_save_failed, Toast.LENGTH_LONG).show();
             return;
         }
-        File report = new File(directory, csvFileName());
+        File report = new File(directory, CsvReportBuilder.fileName());
         try (FileOutputStream stream = new FileOutputStream(report)) {
             stream.write(csv.getBytes(StandardCharsets.UTF_8));
         } catch (IOException error) {
@@ -996,57 +871,6 @@ public class MainActivity extends Activity {
         startActivity(Intent.createChooser(share, getString(R.string.share_csv)));
     }
 
-    private String buildCurrentCsv() {
-        if (latestResults.isEmpty()) {
-            return null;
-        }
-        StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("Время;SSID;BSSID;Диапазон;Канал;Частота МГц;Ширина МГц;RSSI dBm;Защита\n");
-        String time = new SimpleDateFormat(
-                "yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
-        for (ScanResult result : latestResults) {
-            csv.append(csvField(time)).append(';')
-                    .append(csvField(result.SSID == null ? "" : result.SSID)).append(';')
-                    .append(csvField(result.BSSID == null ? "" : result.BSSID)).append(';')
-                    .append(csvField(bandName(result.frequency))).append(';')
-                    .append(frequencyToChannel(result.frequency)).append(';')
-                    .append(result.frequency).append(';')
-                    .append(csvField(channelWidthDisplay(result))).append(';')
-                    .append(result.level).append(';')
-                    .append(csvField(securityName(result))).append('\n');
-        }
-        return csv.toString();
-    }
-
-    private static String csvField(String value) {
-        return "\"" + value.replace("\"", "\"\"") + "\"";
-    }
-
-    private static String csvFileName() {
-        return "wifi-scan-"
-                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date())
-                + ".csv";
-    }
-
-    private static boolean isOpenNetwork(ScanResult result) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            for (int type : result.getSecurityTypes()) {
-                if (type == WifiInfo.SECURITY_TYPE_OPEN) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        String capabilities = result.capabilities == null
-                ? "" : result.capabilities.toUpperCase(Locale.US);
-        return !capabilities.contains("WEP")
-                && !capabilities.contains("WPA")
-                && !capabilities.contains("SAE")
-                && !capabilities.contains("EAP")
-                && !capabilities.contains("OWE")
-                && !capabilities.contains("PSK");
-    }
-
     private String connectedBssid() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1059,30 +883,24 @@ public class MainActivity extends Activity {
                         && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                         && capabilities.getTransportInfo() instanceof WifiInfo) {
                     String bssid = ((WifiInfo) capabilities.getTransportInfo()).getBSSID();
-                    if (isUsableBssid(bssid)) {
+                    if (SecurityUtils.isUsableBssid(bssid)) {
                         return bssid;
                     }
                 }
             }
             WifiInfo connection = wifiManager == null ? null : wifiManager.getConnectionInfo();
             String bssid = connection == null ? null : connection.getBSSID();
-            return isUsableBssid(bssid) ? bssid : null;
+            return SecurityUtils.isUsableBssid(bssid) ? bssid : null;
         } catch (SecurityException error) {
             return null;
         }
     }
 
-    private static boolean isUsableBssid(String bssid) {
-        return bssid != null
-                && !bssid.equals("02:00:00:00:00:00")
-                && !bssid.equals("00:00:00:00:00:00");
-    }
-
     private void showNetworkDetails(ScanResult result) {
         String ssid = result.SSID == null || result.SSID.isEmpty()
                 ? getString(R.string.hidden_network) : result.SSID;
-        int channel = frequencyToChannel(result.frequency);
-        int centerFrequency = networkCenterFrequency(result);
+        int channel = ChannelMath.frequencyToChannel(result.frequency);
+        int centerFrequency = ChannelMath.networkCenterFrequency(result);
         String currentBssid = connectedBssid();
         boolean connected = currentBssid != null
                 && currentBssid.equalsIgnoreCase(result.BSSID);
@@ -1093,12 +911,12 @@ public class MainActivity extends Activity {
                         ? getString(R.string.connected_value)
                         : getString(R.string.not_connected_value),
                 channel > 0 ? String.valueOf(channel) : "?",
-                bandName(result.frequency),
+                ChannelMath.bandName(result.frequency),
                 result.frequency,
                 centerFrequency,
-                channelWidthDisplay(result),
+                ChannelMath.channelWidthDisplay(result),
                 result.level,
-                securityName(result),
+                SecurityUtils.securityName(result),
                 wifiStandardName(result),
                 lastSeenText(result),
                 result.capabilities == null ? "—" : result.capabilities);
@@ -1131,7 +949,7 @@ public class MainActivity extends Activity {
             items[index] = getString(
                     R.string.group_member,
                     member.BSSID,
-                    frequencyToChannel(member.frequency),
+                    ChannelMath.frequencyToChannel(member.frequency),
                     member.level);
         }
         new AlertDialog.Builder(this)
@@ -1143,30 +961,14 @@ public class MainActivity extends Activity {
     }
 
     private void showSignalHistory(ScanResult result) {
-        String key = result.BSSID == null ? "" : result.BSSID.toLowerCase(Locale.US);
-        List<SignalSample> samples = signalHistory.get(key);
-        if (samples == null || samples.isEmpty()) {
+        SignalHistoryTracker.Stats stats = signalHistoryTracker.statsFor(result.BSSID);
+        if (stats == null) {
             Toast.makeText(this, R.string.history_empty, Toast.LENGTH_SHORT).show();
             return;
         }
 
-        int minimum = Integer.MAX_VALUE;
-        int maximum = Integer.MIN_VALUE;
-        int total = 0;
-        List<Integer> levels = new ArrayList<>();
-        for (SignalSample sample : samples) {
-            minimum = Math.min(minimum, sample.level);
-            maximum = Math.max(maximum, sample.level);
-            total += sample.level;
-            levels.add(sample.level);
-        }
-        int average = Math.round(total / (float) samples.size());
-        long durationSeconds = Math.max(
-                0, (samples.get(samples.size() - 1).timeMillis
-                        - samples.get(0).timeMillis) / 1000);
-
         SignalHistoryView historyView = new SignalHistoryView(this);
-        historyView.setLevels(levels);
+        historyView.setLevels(stats.levels);
         historyView.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 (int) (230 * getResources().getDisplayMetrics().density)));
@@ -1175,11 +977,11 @@ public class MainActivity extends Activity {
                 .setTitle(getString(R.string.history_title, displaySsid(result)))
                 .setMessage(getString(
                         R.string.history_summary,
-                        samples.size(),
-                        minimum,
-                        average,
-                        maximum,
-                        durationSeconds))
+                        stats.count,
+                        stats.minimum,
+                        stats.average,
+                        stats.maximum,
+                        stats.durationSeconds))
                 .setView(historyView)
                 .setPositiveButton(R.string.close, null)
                 .show();
@@ -1244,9 +1046,11 @@ public class MainActivity extends Activity {
             return;
         }
 
-        ChannelAvailability availability = loadUsableChannels(selectedBand);
-        List<Recommendation> recommendations =
-                buildRecommendations(results, selectedBand, availability.channels);
+        ChannelRecommendationEngine.ChannelAvailability availability =
+                ChannelRecommendationEngine.loadUsableChannels(wifiManager, selectedBand);
+        List<ChannelRecommendationEngine.Recommendation> recommendations =
+                ChannelRecommendationEngine.buildRecommendations(
+                        results, selectedBand, availability.channels);
         if (recommendations.isEmpty()) {
             recommendationView.setText(R.string.recommendation_unavailable);
             return;
@@ -1256,7 +1060,7 @@ public class MainActivity extends Activity {
                 R.string.recommendations_title, bandDisplayName(selectedBand)));
         Set<Integer> shownChannels = new HashSet<>();
         int shown = 0;
-        for (Recommendation recommendation : recommendations) {
+        for (ChannelRecommendationEngine.Recommendation recommendation : recommendations) {
             if (!shownChannels.add(recommendation.channel)) {
                 continue;
             }
@@ -1281,578 +1085,16 @@ public class MainActivity extends Activity {
         recommendationView.setText(text);
     }
 
-    private List<Recommendation> buildRecommendations(
-            List<ScanResult> results, int band, Set<Integer> usableChannels) {
-        List<Recommendation> options = new ArrayList<>();
-        if (band == BAND_24_GHZ) {
-            for (int channel : new int[]{1, 6, 11}) {
-                addRecommendation(
-                        options, results, usableChannels, band,
-                        channel, channelToFrequency(channel, band), 20);
-            }
-        } else if (band == BAND_5_GHZ) {
-            add5GhzBlocks(options, results, usableChannels, 160, new int[]{50, 114});
-            add5GhzBlocks(
-                    options, results, usableChannels, 80,
-                    new int[]{42, 58, 106, 122, 138, 155, 171});
-            add5GhzBlocks(
-                    options, results, usableChannels, 40,
-                    new int[]{38, 46, 54, 62, 102, 110, 118, 126, 134, 142,
-                            151, 159, 167, 175});
-            for (int channel : new int[]{
-                    36, 40, 44, 48, 52, 56, 60, 64,
-                    100, 104, 108, 112, 116, 120, 124, 128,
-                    132, 136, 140, 144, 149, 153, 157, 161,
-                    165, 169, 173, 177}) {
-                addRecommendation(
-                        options, results, usableChannels, band,
-                        channel, channelToFrequency(channel, band), 20);
-            }
-        } else if (band == BAND_6_GHZ) {
-            for (int widthMhz : new int[]{160, 80, 40, 20}) {
-                int channelStep = widthMhz / 5;
-                int lastPrimary = 233 - (channelStep - 4);
-                for (int primary = 1; primary <= lastPrimary; primary += channelStep) {
-                    int centerChannel = primary + widthMhz / 10 - 2;
-                    addRecommendation(
-                            options, results, usableChannels, band,
-                            primary, channelToFrequency(centerChannel, band), widthMhz);
-                }
-            }
-        } else {
-            for (int channel = 1; channel <= 6; channel++) {
-                addRecommendation(
-                        options, results, usableChannels, band,
-                        channel, channelToFrequency(channel, band), 2160);
-            }
-        }
-
-        options.sort(Comparator
-                .comparingDouble((Recommendation option) -> -option.rank)
-                .thenComparingInt(option -> -option.quality)
-                .thenComparingInt(option -> option.channel));
-        return options;
-    }
-
-    private void add5GhzBlocks(
-            List<Recommendation> options,
-            List<ScanResult> results,
-            Set<Integer> usableChannels,
-            int widthMhz,
-            int[] centerChannels) {
-        for (int centerChannel : centerChannels) {
-            int primaryChannel = centerChannel - widthMhz / 10 + 2;
-            addRecommendation(
-                    options, results, usableChannels, BAND_5_GHZ,
-                    primaryChannel,
-                    channelToFrequency(centerChannel, BAND_5_GHZ),
-                    widthMhz);
-        }
-    }
-
-    private void addRecommendation(
-            List<Recommendation> options,
-            List<ScanResult> results,
-            Set<Integer> usableChannels,
-            int band,
-            int primaryChannel,
-            int centerFrequency,
-            int widthMhz) {
-        if (!isOptionUsable(usableChannels, band, centerFrequency, widthMhz)) {
-            return;
-        }
-
-        double penalty = 0;
-        for (ScanResult result : results) {
-            if (result.channelWidth == ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ) {
-                int firstCenter = result.centerFreq0 > 0
-                        ? result.centerFreq0 : networkCenterFrequency(result);
-                penalty += overlapPenalty(
-                        centerFrequency, widthMhz, firstCenter, 80, result.level);
-                if (result.centerFreq1 > 0) {
-                    penalty += overlapPenalty(
-                            centerFrequency, widthMhz,
-                            result.centerFreq1, 80, result.level);
-                }
-            } else {
-                int networkWidth = band == BAND_60_GHZ
-                        ? 2160 : channelWidthMhz(result);
-                penalty += overlapPenalty(
-                        centerFrequency,
-                        widthMhz,
-                        networkCenterFrequency(result),
-                        networkWidth,
-                        result.level);
-            }
-        }
-
-        int quality = (int) Math.round(Math.max(
-                0, 100 - 20 * Math.log10(1 + penalty)));
-        boolean dfs = band == BAND_5_GHZ
-                && optionUsesDfsChannels(centerFrequency, widthMhz);
-        double bandwidthBonus = widthMhz <= 20
-                ? 0 : Math.min(6, 2 * (Math.log(widthMhz / 20.0) / Math.log(2)));
-        double rank = quality + bandwidthBonus - (dfs ? 4 : 0);
-        options.add(new Recommendation(
-                primaryChannel, widthMhz, quality, dfs, rank));
-    }
-
-    private static double overlapPenalty(
-            int candidateCenter,
-            int candidateWidth,
-            int networkCenter,
-            int networkWidth,
-            int rssi) {
-        double candidateLeft = candidateCenter - candidateWidth / 2.0;
-        double candidateRight = candidateCenter + candidateWidth / 2.0;
-        double networkLeft = networkCenter - networkWidth / 2.0;
-        double networkRight = networkCenter + networkWidth / 2.0;
-        double overlapMhz = Math.max(
-                0, Math.min(candidateRight, networkRight)
-                        - Math.max(candidateLeft, networkLeft));
-        if (overlapMhz == 0) {
-            return 0;
-        }
-        double signalWeight = Math.pow(10, (rssi + 100) / 20.0);
-        return signalWeight * overlapMhz / candidateWidth;
-    }
-
-    private static boolean isOptionUsable(
-            Set<Integer> usableChannels,
-            int band,
-            int centerFrequency,
-            int widthMhz) {
-        if (usableChannels.isEmpty()) {
-            return true;
-        }
-        if (band == BAND_60_GHZ) {
-            return usableChannels.contains(frequencyToChannel(centerFrequency));
-        }
-        int segments = Math.max(1, widthMhz / 20);
-        int firstPrimaryFrequency = centerFrequency - widthMhz / 2 + 10;
-        for (int segment = 0; segment < segments; segment++) {
-            int frequency = firstPrimaryFrequency + segment * 20;
-            if (!usableChannels.contains(frequencyToChannel(frequency))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean optionUsesDfsChannels(int centerFrequency, int widthMhz) {
-        int segments = Math.max(1, widthMhz / 20);
-        int firstPrimaryFrequency = centerFrequency - widthMhz / 2 + 10;
-        for (int segment = 0; segment < segments; segment++) {
-            int channel = frequencyToChannel(firstPrimaryFrequency + segment * 20);
-            if (channel >= 52 && channel <= 144) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private ChannelAvailability loadUsableChannels(int band) {
-        Set<Integer> channels = new HashSet<>();
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            return new ChannelAvailability(channels, false);
-        }
-        int scannerBand;
-        if (band == BAND_24_GHZ) {
-            scannerBand = WIFI_BAND_24_GHZ;
-        } else if (band == BAND_5_GHZ) {
-            scannerBand = WIFI_BAND_5_GHZ_WITH_DFS;
-        } else if (band == BAND_6_GHZ) {
-            scannerBand = WIFI_BAND_6_GHZ;
-        } else {
-            scannerBand = WIFI_BAND_60_GHZ;
-        }
-        try {
-            List<WifiAvailableChannel> available = wifiManager.getUsableChannels(
-                    scannerBand, WifiAvailableChannel.OP_MODE_STA);
-            for (WifiAvailableChannel channel : available) {
-                int channelNumber = frequencyToChannel(channel.getFrequencyMhz());
-                if (channelNumber > 0) {
-                    channels.add(channelNumber);
-                }
-            }
-            return new ChannelAvailability(channels, !channels.isEmpty());
-        } catch (SecurityException | UnsupportedOperationException | IllegalArgumentException error) {
-            return new ChannelAvailability(channels, false);
-        }
-    }
-
-    static int channelToFrequency(int channel, int band) {
-        if (band == BAND_24_GHZ) {
-            return channel == 14 ? 2484 : 2407 + channel * 5;
-        }
-        if (band == BAND_5_GHZ) {
-            return 5000 + channel * 5;
-        }
-        if (band == BAND_6_GHZ) {
-            return 5950 + channel * 5;
-        }
-        return 56160 + channel * 2160;
-    }
-
-    static int networkCenterFrequency(ScanResult result) {
-        if (result.channelWidth == ScanResult.CHANNEL_WIDTH_20MHZ) {
-            return result.frequency;
-        }
-
-        int primaryChannel = frequencyToChannel(result.frequency);
-        int centerChannel = primaryChannel;
-        int widthMhz = result.channelWidth == ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ
-                ? 80 : channelWidthMhz(result);
-
-        if (isFrequencyInBand(result.frequency, BAND_5_GHZ)) {
-            int[] validCenters = null;
-            if (widthMhz == 40) {
-                validCenters = new int[]{
-                        38, 46, 54, 62, 102, 110, 118, 126, 134, 142,
-                        151, 159, 167, 175
-                };
-            } else if (widthMhz == 80) {
-                validCenters = new int[]{42, 58, 106, 122, 138, 155, 171};
-            } else if (widthMhz == 160) {
-                validCenters = new int[]{50, 114, 163};
-            }
-
-            if (validCenters != null) {
-                int reportedCenter = result.centerFreq0 > 0
-                        ? frequencyToChannel(result.centerFreq0) : -1;
-                centerChannel = containsChannel(validCenters, reportedCenter)
-                        ? reportedCenter : nearestChannel(primaryChannel, validCenters);
-                return channelToFrequency(centerChannel, BAND_5_GHZ);
-            }
-            return result.centerFreq0 > 0 ? result.centerFreq0 : result.frequency;
-        }
-
-        if (isFrequencyInBand(result.frequency, BAND_6_GHZ)) {
-            int channelStep = Math.max(4, widthMhz / 5);
-            int firstCenter = channelStep / 2 - 1;
-            int block = Math.round((primaryChannel - firstCenter) / (float) channelStep);
-            centerChannel = firstCenter + Math.max(0, block) * channelStep;
-            return channelToFrequency(centerChannel, BAND_6_GHZ);
-        }
-        return result.centerFreq0 > 0 ? result.centerFreq0 : result.frequency;
-    }
-
-    private static boolean containsChannel(int[] channels, int channel) {
-        for (int candidate : channels) {
-            if (candidate == channel) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static int nearestChannel(int channel, int[] centers) {
-        int nearest = centers[0];
-        int nearestDistance = Math.abs(channel - nearest);
-        for (int center : centers) {
-            int distance = Math.abs(channel - center);
-            if (distance < nearestDistance) {
-                nearest = center;
-                nearestDistance = distance;
-            }
-        }
-        return nearest;
-    }
-
-    private static String channelWidthDisplay(ScanResult result) {
-        if (result.channelWidth == ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ) {
-            return "80+80";
-        }
-        return String.valueOf(channelWidthMhz(result));
-    }
-
-    static int channelWidthMhz(ScanResult result) {
-        switch (result.channelWidth) {
-            case ScanResult.CHANNEL_WIDTH_40MHZ:
-                return 40;
-            case ScanResult.CHANNEL_WIDTH_80MHZ:
-                return 80;
-            case ScanResult.CHANNEL_WIDTH_160MHZ:
-            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ:
-                return 160;
-            case ScanResult.CHANNEL_WIDTH_320MHZ:
-                return 320;
-            default:
-                return 20;
-        }
-    }
-
-    private static int bandForPosition(int position) {
-        switch (position) {
-            case 1:
-                return BAND_5_GHZ;
-            case 2:
-                return BAND_6_GHZ;
-            case 3:
-                return BAND_60_GHZ;
-            default:
-                return BAND_24_GHZ;
-        }
-    }
-
-    static boolean isFrequencyInBand(int frequencyMhz, int band) {
-        if (band == BAND_24_GHZ) {
-            return frequencyMhz >= 2400 && frequencyMhz < 2500;
-        }
-        if (band == BAND_5_GHZ) {
-            return frequencyMhz >= 4900 && frequencyMhz < 5925;
-        }
-        if (band == BAND_6_GHZ) {
-            return frequencyMhz >= 5925 && frequencyMhz < 7125;
-        }
-        return frequencyMhz >= 57000 && frequencyMhz < 71000;
-    }
-
     private String bandDisplayName(int band) {
-        if (band == BAND_24_GHZ) {
+        if (band == ChannelMath.BAND_24_GHZ) {
             return getString(R.string.band_24);
         }
-        if (band == BAND_5_GHZ) {
+        if (band == ChannelMath.BAND_5_GHZ) {
             return getString(R.string.band_5);
         }
-        if (band == BAND_6_GHZ) {
+        if (band == ChannelMath.BAND_6_GHZ) {
             return getString(R.string.band_6);
         }
         return getString(R.string.band_60);
-    }
-
-    static int frequencyToChannel(int frequencyMhz) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            return ScanResult.convertFrequencyMhzToChannelIfSupported(frequencyMhz);
-        }
-        if (frequencyMhz == 2484) {
-            return 14;
-        }
-        if (frequencyMhz >= 2412 && frequencyMhz <= 2472) {
-            return (frequencyMhz - 2407) / 5;
-        }
-        if (frequencyMhz >= 4910 && frequencyMhz < 5000) {
-            return (frequencyMhz - 4000) / 5;
-        }
-        if (frequencyMhz >= 5000 && frequencyMhz <= 5895) {
-            return (frequencyMhz - 5000) / 5;
-        }
-        if (frequencyMhz == 5935) {
-            return 2;
-        }
-        if (frequencyMhz >= 5955 && frequencyMhz <= 7115) {
-            return (frequencyMhz - 5950) / 5;
-        }
-        if (frequencyMhz >= 58320 && frequencyMhz <= 69120) {
-            return (frequencyMhz - 56160) / 2160;
-        }
-        return -1;
-    }
-
-    private static String bandName(int frequencyMhz) {
-        if (frequencyMhz >= 2400 && frequencyMhz < 2500) {
-            return "2,4 ГГц";
-        }
-        if (frequencyMhz >= 4900 && frequencyMhz < 5925) {
-            return "5 ГГц";
-        }
-        if (frequencyMhz >= 5925 && frequencyMhz < 7125) {
-            return "6 ГГц";
-        }
-        if (frequencyMhz >= 57000 && frequencyMhz < 71000) {
-            return "60 ГГц";
-        }
-        return frequencyMhz + " МГц";
-    }
-
-    private static String securityName(ScanResult result) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            int[] types = result.getSecurityTypes();
-            List<String> names = new ArrayList<>();
-            for (int type : types) {
-                String name = securityTypeName(type);
-                if (!names.contains(name)) {
-                    names.add(name);
-                }
-            }
-            return names.isEmpty() ? "Открытая" : String.join("/", names);
-        }
-
-        String capabilities = result.capabilities == null
-                ? "" : result.capabilities.toUpperCase(Locale.US);
-        if (capabilities.contains("WPA3") || capabilities.contains("SAE")) {
-            return "WPA3";
-        }
-        if (capabilities.contains("WPA2")) {
-            return "WPA2";
-        }
-        if (capabilities.contains("WPA")) {
-            return "WPA";
-        }
-        if (capabilities.contains("WEP")) {
-            return "WEP";
-        }
-        return "Открытая";
-    }
-
-    private static String securityTypeName(int type) {
-        switch (type) {
-            case WifiInfo.SECURITY_TYPE_OPEN:
-                return "Открытая";
-            case WifiInfo.SECURITY_TYPE_WEP:
-                return "WEP";
-            case WifiInfo.SECURITY_TYPE_PSK:
-                return "WPA/WPA2";
-            case WifiInfo.SECURITY_TYPE_EAP:
-                return "Enterprise";
-            case WifiInfo.SECURITY_TYPE_SAE:
-                return "WPA3";
-            case WifiInfo.SECURITY_TYPE_OWE:
-                return "OWE";
-            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE:
-                return "WPA3 Enterprise";
-            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT:
-                return "WPA3 Enterprise 192";
-            case WifiInfo.SECURITY_TYPE_PASSPOINT_R1_R2:
-                return "Passpoint";
-            case WifiInfo.SECURITY_TYPE_PASSPOINT_R3:
-                return "Passpoint R3";
-            default:
-                return "Тип " + type;
-        }
-    }
-
-    private final class NetworkListAdapter extends BaseAdapter {
-        private final List<NetworkRow> rows = new ArrayList<>();
-
-        void setRows(List<NetworkRow> newRows) {
-            rows.clear();
-            rows.addAll(newRows);
-            notifyDataSetChanged();
-        }
-
-        NetworkRow getRow(int position) {
-            return rows.get(position);
-        }
-
-        @Override
-        public int getCount() {
-            return rows.size();
-        }
-
-        @Override
-        public NetworkRow getItem(int position) {
-            return rows.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            TextView textView;
-            if (convertView instanceof TextView) {
-                textView = (TextView) convertView;
-            } else {
-                textView = (TextView) getLayoutInflater().inflate(
-                        R.layout.item_network, parent, false);
-            }
-            NetworkRow row = rows.get(position);
-            textView.setText(row.text);
-            textView.setBackgroundResource(
-                    row.connected
-                            ? R.drawable.connected_network_background
-                            : android.R.color.transparent);
-            return textView;
-        }
-    }
-
-    private static final class NetworkRow {
-        final ScanResult result;
-        final String text;
-        final boolean connected;
-        final List<ScanResult> members;
-
-        NetworkRow(
-                ScanResult result,
-                String text,
-                boolean connected,
-                List<ScanResult> members) {
-            this.result = result;
-            this.text = text;
-            this.connected = connected;
-            this.members = members;
-        }
-    }
-
-    private static final class SignalSample {
-        final long timeMillis;
-        final int level;
-
-        SignalSample(long timeMillis, int level) {
-            this.timeMillis = timeMillis;
-            this.level = level;
-        }
-    }
-
-    private static final class WifiSnapshot {
-        final long timeMillis;
-        final List<SnapshotEntry> entries = new ArrayList<>();
-
-        WifiSnapshot(long timeMillis) {
-            this.timeMillis = timeMillis;
-        }
-    }
-
-    private static final class SnapshotEntry {
-        final String ssid;
-        final String bssid;
-        final int frequency;
-        final String width;
-        final int level;
-        final String security;
-
-        SnapshotEntry(
-                String ssid,
-                String bssid,
-                int frequency,
-                String width,
-                int level,
-                String security) {
-            this.ssid = ssid;
-            this.bssid = bssid;
-            this.frequency = frequency;
-            this.width = width;
-            this.level = level;
-            this.security = security;
-        }
-    }
-
-    private static final class Recommendation {
-        final int channel;
-        final int widthMhz;
-        final int quality;
-        final boolean dfs;
-        final double rank;
-
-        Recommendation(int channel, int widthMhz, int quality, boolean dfs, double rank) {
-            this.channel = channel;
-            this.widthMhz = widthMhz;
-            this.quality = quality;
-            this.dfs = dfs;
-            this.rank = rank;
-        }
-    }
-
-    private static final class ChannelAvailability {
-        final Set<Integer> channels;
-        final boolean fromSystem;
-
-        ChannelAvailability(Set<Integer> channels, boolean fromSystem) {
-            this.channels = channels;
-            this.fromSystem = fromSystem;
-        }
     }
 }

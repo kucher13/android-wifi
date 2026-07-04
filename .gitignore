@@ -7,3 +7,5 @@ app/build/
 captures/
 .externalNativeBuild/
 .cxx/
+.claude/settings.local.json
+.codex-remote-attachments/
