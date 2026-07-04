@@ -1,5 +1,5 @@
 # Wi‑Fi каналы
-//Russian
+## Russian
 Простое Android-приложение для просмотра Wi‑Fi сетей поблизости.
 
 Показывает:
@@ -34,7 +34,8 @@ Android ограничивает частоту вызовов Wi‑Fi-скан�
 и помечает его как сохранённые системой данные.
 
 
-//English 
+## English 
+
 A simple Android app for viewing nearby Wi-Fi networks.
 
 Displays:
