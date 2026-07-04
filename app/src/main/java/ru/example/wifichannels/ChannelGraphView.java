@@ -21,10 +21,18 @@ public class ChannelGraphView extends View {
     private final float[] labelY = new float[16];
     private int band = ChannelMath.BAND_24_GHZ;
     private float density;
+    private int gridTextColor;
+    private int rssiLineColor;
+    private int channelTickColor;
+    private int axisLineColor;
 
     public ChannelGraphView(Context context, AttributeSet attrs) {
         super(context, attrs);
         density = getResources().getDisplayMetrics().density;
+        gridTextColor = context.getColor(R.color.graph_grid_text);
+        rssiLineColor = context.getColor(R.color.graph_rssi_line);
+        channelTickColor = context.getColor(R.color.graph_channel_tick);
+        axisLineColor = context.getColor(R.color.graph_axis_line);
         paint.setTypeface(android.graphics.Typeface.create(
                 android.graphics.Typeface.SANS_SERIF,
                 android.graphics.Typeface.NORMAL));
@@ -54,7 +62,7 @@ public class ChannelGraphView extends View {
 
         drawGrid(canvas, left, right, top, bottom);
         if (networks.isEmpty()) {
-            paint.setColor(Color.GRAY);
+            paint.setColor(gridTextColor);
             paint.setTextSize(14 * density);
             paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(
@@ -144,9 +152,9 @@ public class ChannelGraphView extends View {
         int[] rssiTicks = {-30, -50, -70, -90};
         for (int rssi : rssiTicks) {
             float y = bottom - ((rssi + 100) / 70f) * (bottom - top);
-            paint.setColor(0x22333333);
+            paint.setColor(rssiLineColor);
             canvas.drawRect(left, y, right, y + 1, paint);
-            paint.setColor(Color.GRAY);
+            paint.setColor(gridTextColor);
             paint.setTextAlign(Paint.Align.RIGHT);
             canvas.drawText(rssi + "", left - 5 * density, y + 3 * density, paint);
         }
@@ -156,14 +164,14 @@ public class ChannelGraphView extends View {
         float max = maxChannel();
         for (int channel : ticks) {
             float x = channelToX(channel, min, max, left, right);
-            paint.setColor(0x18333333);
+            paint.setColor(channelTickColor);
             canvas.drawRect(x, top, x + 1, bottom, paint);
-            paint.setColor(Color.GRAY);
+            paint.setColor(gridTextColor);
             paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(String.valueOf(channel), x, bottom + 14 * density, paint);
         }
 
-        paint.setColor(0x66333333);
+        paint.setColor(axisLineColor);
         canvas.drawRect(left, bottom, right, bottom + density, paint);
     }
 

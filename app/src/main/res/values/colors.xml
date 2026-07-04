@@ -2,4 +2,21 @@
 <resources>
     <color name="primary_dark">#244873</color>
     <color name="accent">#D17A22</color>
+
+    <color name="panel_background">#FAFAFA</color>
+    <color name="panel_border">#D8D8D8</color>
+    <color name="recommendation_background">#E7F0FA</color>
+    <color name="connected_network_background">#E5F4E8</color>
+
+    <color name="tab_selected_background">#315F9A</color>
+    <color name="tab_selected_border">#244873</color>
+    <color name="tab_unselected_background">#E7F0FA</color>
+    <color name="tab_unselected_border">#315F9A</color>
+    <color name="tab_text_selected">#FFFFFF</color>
+    <color name="tab_text_unselected">#244873</color>
+
+    <color name="graph_grid_text">#FF888888</color>
+    <color name="graph_rssi_line">#22333333</color>
+    <color name="graph_channel_tick">#18333333</color>
+    <color name="graph_axis_line">#66333333</color>
 </resources>

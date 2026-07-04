@@ -2,7 +2,6 @@ package ru.example.wifichannels;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.View;
@@ -15,11 +14,15 @@ public class SignalHistoryView extends View {
     private final Path path = new Path();
     private final List<Integer> levels = new ArrayList<>();
     private final float density;
+    private final int gridTextColor;
+    private final int rssiLineColor;
 
     public SignalHistoryView(Context context) {
         super(context);
         density = getResources().getDisplayMetrics().density;
-        setBackgroundColor(Color.WHITE);
+        gridTextColor = context.getColor(R.color.graph_grid_text);
+        rssiLineColor = context.getColor(R.color.graph_rssi_line);
+        setBackgroundColor(context.getColor(R.color.panel_background));
     }
 
     public void setLevels(List<Integer> newLevels) {
@@ -44,14 +47,14 @@ public class SignalHistoryView extends View {
         int[] ticks = {-30, -50, -70, -90};
         for (int tick : ticks) {
             float y = levelToY(tick, top, bottom);
-            paint.setColor(0x22333333);
+            paint.setColor(rssiLineColor);
             canvas.drawRect(left, y, right, y + density, paint);
-            paint.setColor(Color.GRAY);
+            paint.setColor(gridTextColor);
             paint.setTextAlign(Paint.Align.RIGHT);
             canvas.drawText(tick + "", left - 5 * density, y + 3 * density, paint);
         }
 
-        paint.setColor(Color.GRAY);
+        paint.setColor(gridTextColor);
         paint.setTextAlign(Paint.Align.LEFT);
         canvas.drawText("раньше", left, bottom + 17 * density, paint);
         paint.setTextAlign(Paint.Align.RIGHT);

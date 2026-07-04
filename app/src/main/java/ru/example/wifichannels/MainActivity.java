@@ -850,6 +850,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, R.string.csv_save_failed, Toast.LENGTH_LONG).show();
             return;
         }
+        clearDirectory(directory);
         File report = new File(directory, CsvReportBuilder.fileName());
         try (FileOutputStream stream = new FileOutputStream(report)) {
             stream.write(csv.getBytes(StandardCharsets.UTF_8));
@@ -869,6 +870,16 @@ public class MainActivity extends Activity {
         share.setClipData(ClipData.newRawUri("Wi‑Fi CSV", uri));
         share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(share, getString(R.string.share_csv)));
+    }
+
+    private static void clearDirectory(File directory) {
+        File[] files = directory.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            file.delete();
+        }
     }
 
     private String connectedBssid() {
